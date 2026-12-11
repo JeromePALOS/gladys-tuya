@@ -21,6 +21,7 @@ const enumSpec = (code, range) => ({
 const bool = (code) => ({ code, type: 'Boolean', values: '{}' });
 const CAMERA_FUNCTIONS = [
   bool('basic_flip'),
+  bool('basic_indicator'),
   bool('basic_osd'),
   bool('basic_private'),
   enumSpec('basic_nightvision', ['0', '1', '2']),
@@ -96,6 +97,9 @@ test('#26: the enum settings are lists labelled with their meaning', () => {
   assert.deepEqual(optionLabels(features.decibel_sensitivity), ['Low', 'High']);
   assert.deepEqual(optionLabels(features.record_mode), ['Event', 'Continuous']);
   assert.deepEqual(optionLabels(features.basic_anti_flicker), ['Off', '50 Hz', '60 Hz']);
+  assert.equal(features.basic_indicator.category, DEVICE_FEATURE_CATEGORIES.SWITCH);
+  assert.equal(features.basic_indicator.type, DEVICE_FEATURE_TYPES.SWITCH.BINARY);
+  assert.equal(features.basic_indicator.read_only, false);
   assert.equal(features.decibel_switch.type, DEVICE_FEATURE_TYPES.SWITCH.BINARY);
   assert.equal(features.basic_osd.type, DEVICE_FEATURE_TYPES.SWITCH.BINARY);
   // ptz_stop / ptz_calibration / SD housekeeping stay out.
@@ -114,23 +118,35 @@ test('#26: on a core older than 4.86.1 the PTZ and list features are skipped, th
   assert.ok(features.decibel_switch);
 });
 
+test('Cam diagnostic: the status LED is exposed as a writable switch', () => {
+  const cam = camera('cam3', 'gwctdyl8ogsvvtxp', '6819F');
+  const device = convertDevice(createFakeGladys(), cam);
+  const features = byCode(device);
+
+  assert.equal(device.device_type, DEVICE_TYPES.CAMERA);
+  assert.equal(features.basic_indicator.category, DEVICE_FEATURE_CATEGORIES.SWITCH);
+  assert.equal(features.basic_indicator.type, DEVICE_FEATURE_TYPES.SWITCH.BINARY);
+  assert.equal(features.basic_indicator.read_only, false);
+});
+
 test('#26: the PTZ and settings DPS of the Dualband LAN layout', () => {
   const device = { device_type: DEVICE_TYPES.CAMERA };
+  assert.equal(getLocalDpsFromCode('basic_indicator', device), 101);
   assert.equal(getLocalDpsFromCode('ptz_control', device), 119);
   assert.equal(getLocalDpsFromCode('ptz_stop', device), 116);
   assert.equal(getLocalDpsFromCode('basic_nightvision', device), 108);
   assert.equal(getLocalDpsFromCode('record_mode', device), 151);
 });
 
-function createCloudHandler() {
+function createCloudHandler(cameraDevice = DUALBAND) {
   const fake = createFakeGladys();
   const handler = new TuyaHandler(fake);
-  const converted = convertDevice(fake, DUALBAND);
+  const converted = convertDevice(fake, cameraDevice);
   const device = {
     external_id: converted.external_id,
     device_type: converted.device_type,
     features: converted.features,
-    params: [{ name: DEVICE_PARAM_NAME.DEVICE_ID, value: 'cam2' }],
+    params: [{ name: DEVICE_PARAM_NAME.DEVICE_ID, value: cameraDevice.id }],
   };
   const commands = [];
   handler.connector = {
@@ -194,4 +210,38 @@ test('#26: a setting list writes the raw value the camera declares', async () =>
   const { handler, device, commands, feature } = createCloudHandler();
   await handler.setValue(device, feature('basic_nightvision'), '2');
   assert.deepEqual(commands, [{ code: 'basic_nightvision', value: '2' }]);
+});
+
+test('Cam status LED is controlled on its local DPS', async () => {
+  const cam = camera('cam3', 'gwctdyl8ogsvvtxp', '6819F');
+  const { handler, device, feature } = createCloudHandler(cam);
+  const localCommands = [];
+  handler.config = { localMode: true };
+  device.params.push(
+    { name: DEVICE_PARAM_NAME.IP_ADDRESS, value: '192.168.1.50' },
+    { name: DEVICE_PARAM_NAME.LOCAL_KEY, value: 'lk' },
+    { name: DEVICE_PARAM_NAME.PROTOCOL_VERSION, value: '3.3' },
+  );
+  handler.localApiClasses = {
+    TuyAPI: class {
+      on() {}
+
+      async connect() {}
+
+      async set(command) {
+        localCommands.push(command);
+      }
+
+      async disconnect() {}
+    },
+    TuyAPINewGen: class {},
+  };
+  handler.connector = {
+    request: async () => {
+      throw new Error('cloud must not be called');
+    },
+  };
+
+  await handler.setValue(device, feature('basic_indicator'), 1);
+  assert.deepEqual(localCommands, [{ dps: 101, set: true }]);
 });
