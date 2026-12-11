@@ -107,6 +107,11 @@ const cloudMapping = {
     category: DEVICE_FEATURE_CATEGORIES.SWITCH,
     type: DEVICE_FEATURE_TYPES.SWITCH.BINARY,
   },
+  basic_indicator: {
+    name: 'Status LED',
+    category: DEVICE_FEATURE_CATEGORIES.SWITCH,
+    type: DEVICE_FEATURE_TYPES.SWITCH.BINARY,
+  },
   decibel_switch: {
     name: 'Sound detection',
     category: DEVICE_FEATURE_CATEGORIES.SWITCH,
@@ -165,6 +170,7 @@ const localMapping = {
   codeAliases: {},
   dps: {
     basic_flip: 103,
+    basic_indicator: 101,
     basic_private: 105,
     record_switch: 150,
     siren_switch: 159,
